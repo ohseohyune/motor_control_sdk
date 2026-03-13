@@ -1,0 +1,17 @@
+motor_sdk_node:
+  ros__parameters:
+    driver_type: "mock"
+    wheel_radius_m: 0.0325
+    wheel_base_m: 0.30
+    ticks_per_revolution: 660
+    update_rate_hz: 50.0
+    command_timeout_sec: 0.5
+    max_wheel_speed_rad_s: 35.0
+    mock_accel_limit_rad_s2: 20.0
+    left_wheel_name: "left_wheel_joint"
+    right_wheel_name: "right_wheel_joint"
+    serial_port: ""
+    serial_baudrate: 115200
+    serial_timeout_sec: 0.01
+    serial_command_rate_hz: 20.0
+    serial_reconnect_interval_sec: 1.0
