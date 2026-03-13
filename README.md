@@ -1,142 +1,174 @@
 # motor_control_sdk
 
-`motor_control_sdk` is a single ROS2 Python package that provides a mock-ready
-motor SDK skeleton for a differential drive robot.
+`motor_control_sdk` is a single ROS2 Python package for a differential drive
+robot motor stack that can be developed without hardware first and connected to
+real motors later.
 
-## What it does
+It was built for a capstone care robot workflow where the team wants to develop
+ROS2 motor software now, then swap in a real Arduino + DC motor system later
+without rewriting the ROS2 node.
 
-- Subscribes to `/cmd_vel` (`geometry_msgs/msg/Twist`)
-- Converts robot velocity commands into left/right wheel targets
-- Simulates wheel position, wheel velocity, and encoder ticks in a mock driver
-- Publishes `/wheel_states` (`sensor_msgs/msg/JointState`)
-- Publishes `/encoder_ticks` (`std_msgs/msg/Int64MultiArray`, `[left_ticks, right_ticks]`)
-- Publishes `/motor_driver_status` (`std_msgs/msg/String`, JSON payload)
-- Stops automatically when the command timeout is reached
-- Loads parameters from YAML through a launch file
+## Overview
 
-## Package structure
+- ROS2 Python package based on `rclpy`
+- subscribes to `/cmd_vel`
+- converts robot commands into left/right wheel targets
+- supports `mock` mode for hardware-free development
+- supports `serial` mode for Arduino integration
+- publishes `/wheel_states`
+- publishes `/encoder_ticks`
+- publishes `/motor_driver_status`
+- stops automatically when command timeout is reached
 
-- `motor_control_sdk/driver_base.py`: abstract driver interface
-- `motor_control_sdk/mock_driver.py`: mock driver implementation
-- `motor_control_sdk/serial_driver.py`: future hardware serial driver skeleton
-- `motor_control_sdk/diff_drive.py`: differential drive kinematics
-- `motor_control_sdk/models.py`: shared dataclasses
-- `motor_control_sdk/motor_sdk_node.py`: ROS2 node
-- `launch/motor_bringup.launch.py`: bringup launch file
-- `config/motor_params.yaml`: runtime parameters
-- `config/motor_params_serial_example.yaml`: example parameters for serial mode
-- `config/motor_params_jgb37_520_330rpm.yaml`: JGB37-520 12V 330 RPM example
-- `arduino/serial_motor_controller/serial_motor_controller.ino`: Arduino firmware example
-- `arduino/PID_TUNING.md`: practical PID tuning checklist
-- `arduino/HARDWARE_BRINGUP.md`: hardware wiring and first power-on checklist
-- `SYSTEM_ARCHITECTURE.md`: presentation-friendly system overview and diagrams
+## Architecture
 
-## Build
+For the full presentation-friendly version, see
+[SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md).
 
-From the workspace root:
-
-```powershell
-cd C:\Users\seohy\colcon_ws
-colcon build --packages-select motor_control_sdk
+```mermaid
+flowchart LR
+    CMD["/cmd_vel"] --> NODE["motor_sdk_node"]
+    NODE --> DIFF["diff_drive"]
+    DIFF --> IFACE["MotorDriverBase"]
+    IFACE --> MOCK["MockMotorDriver"]
+    IFACE --> SERIAL["SerialMotorDriver"]
+    SERIAL --> MCU["Arduino firmware"]
+    MCU --> DRIVER["Cytron MDD3A"]
+    DRIVER --> MOTOR["JGB37-520 motors"]
+    MOTOR --> ENCODER["encoders"]
+    ENCODER --> MCU
+    MOCK --> FEEDBACK["WheelState"]
+    MCU --> FEEDBACK
+    FEEDBACK --> WS["/wheel_states"]
+    FEEDBACK --> TICKS["/encoder_ticks"]
+    FEEDBACK --> STATUS["/motor_driver_status"]
 ```
 
-PowerShell environment setup:
+## Current demo scope
 
-```powershell
-.\install\setup.ps1
-```
+### What works right now
 
-If you are using bash instead:
+- end-to-end `/cmd_vel` to wheel target conversion
+- mock wheel position, velocity, and encoder tick simulation
+- command timeout auto-stop
+- serial protocol skeleton for future Arduino integration
+- Arduino firmware template with simulation mode
+- Arduino firmware template with PID control and bring-up commands
+
+### What is still intentionally provisional
+
+- real chassis `wheel_base_m`
+- exact encoder tick count for the purchased batch
+- final PID gains on the real robot
+- final motor polarity and encoder polarity after wiring
+
+## Repository map
+
+| Path | Role |
+| --- | --- |
+| `motor_control_sdk/motor_sdk_node.py` | main ROS2 node |
+| `motor_control_sdk/diff_drive.py` | differential drive kinematics |
+| `motor_control_sdk/driver_base.py` | shared driver interface |
+| `motor_control_sdk/mock_driver.py` | software-only simulation driver |
+| `motor_control_sdk/serial_driver.py` | Arduino serial bridge skeleton |
+| `motor_control_sdk/models.py` | dataclasses for config, command, state, status |
+| `launch/motor_bringup.launch.py` | launch file |
+| `config/motor_params.yaml` | default mock parameters |
+| `config/motor_params_serial_example.yaml` | serial example parameters |
+| `config/motor_params_jgb37_520_330rpm.yaml` | parameters biased toward selected hardware |
+| `arduino/serial_motor_controller/serial_motor_controller.ino` | Arduino firmware |
+| `arduino/PID_TUNING.md` | wheel PID tuning guide |
+| `arduino/HARDWARE_BRINGUP.md` | wiring and first power-on checklist |
+| `SYSTEM_ARCHITECTURE.md` | slide-ready system overview |
+
+## Quick start
+
+### 1. Build
+
+From your ROS2 workspace root:
 
 ```bash
+colcon build --packages-select motor_control_sdk
 source install/setup.bash
 ```
 
-## Run
+PowerShell:
 
 ```powershell
+colcon build --packages-select motor_control_sdk
+.\install\setup.ps1
+```
+
+### 2. Run in mock mode
+
+```bash
 ros2 launch motor_control_sdk motor_bringup.launch.py
 ```
 
-Serial mode example:
+### 3. Check published topics
 
-```powershell
-ros2 launch motor_control_sdk motor_bringup.launch.py params_file:=C:\Users\seohy\colcon_ws\install\motor_control_sdk\share\motor_control_sdk\config\motor_params_serial_example.yaml driver_type:=serial
-```
-
-If the serial device is not ready yet, the serial driver now keeps running and
-retries connection every `serial_reconnect_interval_sec`.
-
-## Test topics
-
-Check wheel state:
-
-```powershell
+```bash
 ros2 topic echo /wheel_states
-```
-
-Check encoder ticks:
-
-```powershell
 ros2 topic echo /encoder_ticks
-```
-
-Check driver status:
-
-```powershell
 ros2 topic echo /motor_driver_status
 ```
 
-## System overview
+### 4. Publish `/cmd_vel`
 
-For a slide-ready architecture summary with Mermaid diagrams, use:
+Forward:
 
-```text
-SYSTEM_ARCHITECTURE.md
-```
-
-Send a forward command:
-
-```powershell
+```bash
 ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.20}, angular: {z: 0.0}}" -r 5
 ```
 
-Send a turning command:
+Turn:
 
-```powershell
+```bash
 ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.10}, angular: {z: 0.8}}" -r 5
 ```
 
-One-shot timeout demo:
+Timeout demo:
 
-```powershell
+```bash
 ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.20}, angular: {z: 0.0}}"
 ```
 
-After about `0.5` seconds, the node should stop the wheels automatically because
-`command_timeout_sec` is enabled.
+After `command_timeout_sec`, the node should stop the wheels automatically.
 
-## Run tests
+## Serial mode
 
-Pure Python unit tests are included for the kinematics, mock driver, and serial
-driver reconnect/parser logic.
+Run with the example serial configuration:
 
-```powershell
-python -m pytest test
+```bash
+ros2 launch motor_control_sdk motor_bringup.launch.py \
+  params_file:=<your_ws>/src/motor_control_sdk/config/motor_params_serial_example.yaml \
+  driver_type:=serial
 ```
 
-## Serial mode notes
+For the selected JGB37-520 example configuration:
 
-Serial mode is now scaffolded, but it expects your controller firmware to speak
-this simple text protocol:
+```bash
+ros2 launch motor_control_sdk motor_bringup.launch.py \
+  params_file:=<your_ws>/src/motor_control_sdk/config/motor_params_jgb37_520_330rpm.yaml \
+  driver_type:=serial
+```
+
+If the serial device is missing or temporarily disconnected, the driver keeps
+running and retries connection every `serial_reconnect_interval_sec`.
+
+## Serial protocol
+
+ROS2 sends:
 
 ```text
-PC -> MCU: CMD,<left_velocity_rad_s>,<right_velocity_rad_s>
-MCU -> PC: STATE,<left_position_rad>,<right_position_rad>,<left_velocity_rad_s>,<right_velocity_rad_s>,<left_ticks>,<right_ticks>
+CMD,<left_velocity_rad_s>,<right_velocity_rad_s>
 ```
 
-If `pyserial` is not installed, serial mode will fail with a clear startup
-error. Mock mode does not require serial packages.
+Arduino replies:
+
+```text
+STATE,<left_position_rad>,<right_position_rad>,<left_velocity_rad_s>,<right_velocity_rad_s>,<left_ticks>,<right_ticks>
+```
 
 Example `/motor_driver_status` payload:
 
@@ -144,31 +176,41 @@ Example `/motor_driver_status` payload:
 {"connected": true, "driver_type": "serial", "last_error_message": "", "message": "Serial port 'COM3' connected.", "port": "COM3", "reconnect_interval_sec": 1.0, "state": "connected", "target_left_velocity_rad_s": 0.0, "target_right_velocity_rad_s": 0.0}
 ```
 
-## Arduino firmware example
+## Selected hardware defaults
 
-An Arduino sketch is included at:
+The current default numbers are biased toward this expected hardware pair:
 
-```text
-arduino/serial_motor_controller/serial_motor_controller.ino
-```
+- motor driver: Cytron MDD3A
+- motor: JGB37-520 encoder gear motor
+- wheel diameter: `65 mm`
+- wheel radius: `0.0325 m`
+- estimated ticks per wheel revolution: `660`
+- estimated max wheel speed: `35.0 rad/s`
 
-It defaults to `simulation mode`, so you can test the ROS2 serial path with
-only an Arduino connected over USB and no motor driver yet. Later, keep the
-same packet format and replace the TODO sections for PWM output and encoder
-feedback.
+One value still must be measured on the final robot:
 
-The sketch also now includes a generic hardware template for:
+- `wheel_base_m`
 
-- Cytron MDD3A-style dual PWM motor output
-- quadrature encoder tick counting
+That value should be the distance between left and right wheel centers on the
+real chassis.
+
+## Arduino firmware
+
+The Arduino sketch is here:
+
+- [arduino/serial_motor_controller/serial_motor_controller.ino](arduino/serial_motor_controller/serial_motor_controller.ino)
+
+It supports:
+
+- simulation mode for USB-only serial testing
+- hardware mode for real motors and encoders later
+- Cytron MDD3A-style PWM output
+- encoder counting
 - wheel velocity estimation
 - feedforward + PID wheel speed control
+- manual debug and bring-up commands
 
-To switch from simulation to real hardware, change `Config::kUseSimulation` to
-`false` in the Arduino sketch and update the pin/tuning constants near the top
-of the file.
-
-The Arduino sketch also accepts manual debug commands over the serial monitor:
+Useful serial monitor commands:
 
 - `PING`
 - `GET_CONFIG`
@@ -185,35 +227,49 @@ The Arduino sketch also accepts manual debug commands over the serial monitor:
 - `DEBUG_ON`
 - `DEBUG_OFF`
 
-The current Arduino control loop uses feedforward + PID wheel speed control and
-supports live gain tuning over serial during bring-up.
+More details:
 
-For real-wheel bring-up, use the step-by-step tuning guide in:
+- [arduino/README.md](arduino/README.md)
+- [arduino/PID_TUNING.md](arduino/PID_TUNING.md)
+- [arduino/HARDWARE_BRINGUP.md](arduino/HARDWARE_BRINGUP.md)
 
-```text
-arduino/PID_TUNING.md
+## Tests
+
+Pure Python tests are included for:
+
+- differential drive conversion
+- mock driver update behavior
+- serial parser and reconnect logic
+
+Run:
+
+```bash
+python -m pytest test
 ```
 
-For assembly, wiring, and first power-on checks, use:
+## How to read the code
 
-```text
-arduino/HARDWARE_BRINGUP.md
-```
+If you are new to the project, read files in this order:
 
-The current default numbers are now biased toward a `65 mm wheel + JGB37-520
-12V 330 RPM encoder motor` setup:
+1. [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md)
+2. [launch/motor_bringup.launch.py](launch/motor_bringup.launch.py)
+3. [motor_control_sdk/motor_sdk_node.py](motor_control_sdk/motor_sdk_node.py)
+4. [motor_control_sdk/diff_drive.py](motor_control_sdk/diff_drive.py)
+5. [motor_control_sdk/models.py](motor_control_sdk/models.py)
+6. [motor_control_sdk/driver_base.py](motor_control_sdk/driver_base.py)
+7. [motor_control_sdk/mock_driver.py](motor_control_sdk/mock_driver.py)
+8. [motor_control_sdk/serial_driver.py](motor_control_sdk/serial_driver.py)
+9. [arduino/serial_motor_controller/serial_motor_controller.ino](arduino/serial_motor_controller/serial_motor_controller.ino)
 
-- `wheel_radius_m = 0.0325`
-- `ticks_per_revolution = 660` in the provided Arduino counting mode
-- `max_wheel_speed_rad_s = 35.0`
-
-## Replacing the mock driver later
+## Swapping mock for real hardware later
 
 When hardware is ready:
 
-1. Keep `MotorDriverBase` as the shared driver contract
-2. Replace the internals of `SerialMotorDriver` with your real packet format
-3. Map encoder feedback into `WheelState`
-4. Tune `motor_params_serial_example.yaml` for your real port and baud rate
+1. Keep `MotorDriverBase` as the shared driver contract.
+2. Keep the ROS2 node topic interface unchanged.
+3. Use `SerialMotorDriver` as the ROS2-side transport layer.
+4. Replace or extend the Arduino packet handling as needed.
+5. Tune encoder, polarity, PID, and chassis parameters on the real robot.
 
-This keeps the ROS2 topic interface stable while the driver backend changes.
+This is the main reason the code is split into node, kinematics, interface,
+mock driver, serial driver, and firmware layers.
