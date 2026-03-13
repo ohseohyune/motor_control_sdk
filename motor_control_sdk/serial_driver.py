@@ -10,9 +10,13 @@ except ImportError:  # pragma: no cover - depends on local machine packages
     serial = None
     SerialException = Exception
 
+"""
+ROS 노드에서 만든 바퀴 속도 명령을 문자열로 보내고, 반대로 보드가 보내주는 상태 문자열을 읽어서 WheelState로 바꾸는 역할
+"""
 
-class SerialMotorDriver(MotorDriverBase):
-    """Skeleton driver for future Arduino or MCU serial integration.
+class SerialMotorDriver(MotorDriverBase): # 실제 모터 컨트롤러와 시리얼 포트로 통신하는 드라이버
+    """
+    Skeleton driver for future Arduino or MCU serial integration.
 
     This class intentionally supports only a very small text protocol so the
     team can replace the internals later without changing the ROS node API.

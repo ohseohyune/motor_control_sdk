@@ -19,6 +19,15 @@ from motor_control_sdk.models import DriverStatus, MotorSdkConfig, WheelState
 
 class MotorSdkNode(Node):
     """ROS2 node that bridges /cmd_vel with the active motor driver."""
+    
+    """
+    핵심 역할
+    : /cmd_vel로 들어오는 로봇 속도 명령을 받아서 좌우 바퀴 속도 명령으로 바꾸고, 
+    선택된 모터 드라이버에 전달한 뒤, 바퀴 상태와 드라이버 상태를 다시 토픽으로 퍼블리시하는 것
+
+    /cmd_vel 입력 -> 바퀴 속도로 변환 -> 드라이버에 전달 -> 바퀴 상태/엔코더/상태 정보 출력
+
+    """
 
     def __init__(self) -> None:
         super().__init__("motor_sdk_node")
@@ -28,9 +37,15 @@ class MotorSdkNode(Node):
         self._kinematics = DifferentialDriveKinematics(self._config)
         self._driver = self._create_driver(self._config)
 
+        """
+        /wheel_states 토픽용 publisher를 만드는 것
+        msg_type은 sensor_msgs/JointState, 토픽 이름은 /wheel_states, 큐 사이즈는 10
+        """
         self._wheel_state_publisher = self.create_publisher(JointState, "/wheel_states", 10)
         self._encoder_publisher = self.create_publisher(Int64MultiArray, "/encoder_ticks", 10)
         self._status_publisher = self.create_publisher(String, "/motor_driver_status", 10)
+        
+        # /cmd_vel 토픽 구독자 생성, msg_type은 geometry_msgs/Twist, 콜백 함수는 self._on_cmd_vel, 큐 사이즈는 10
         self._cmd_subscriber = self.create_subscription(Twist, "/cmd_vel", self._on_cmd_vel, 10)
 
         self._last_command_time: Optional[Time] = None
@@ -192,6 +207,13 @@ class MotorSdkNode(Node):
         return config
 
     def _create_driver(self, config: MotorSdkConfig) -> MotorDriverBase:
+        """
+        config.driver_type에 따라 어떤 모터 드라이버 객체를 만들지 결정하는 함수
+        - mock : 실제 하드웨어 없이 시뮬레이션된 바퀴 상태를 만들어내는 MockMotorDriver 사용
+        - serial : 시리얼 통신을 통해 실제 모터 컨트롤러와 통신하는 SerialMotorDriver 사용
+        - 그 외 : 지원하지 않는 드라이버 타입에 대해서는 예외 발생
+        """
+
         if config.driver_type == "mock":
             return MockMotorDriver(config)
         if config.driver_type == "serial":
